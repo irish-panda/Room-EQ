@@ -1,5 +1,6 @@
 "use client";
 
+import { observeActivity } from "../../lib/user-activity";
 import {
   createContext,
   useCallback,
@@ -91,6 +92,13 @@ export function AuthProvider({
       ? (initialUser ?? null)
       : sessionUser;
   const signedInUserId = user?.id ?? null;
+  useEffect(() => {
+    if (!signedInUserId) return;
+    return observeActivity(async () => {
+      const response = await fetch("/api/activity", { method: "POST" });
+      if (!response.ok) throw new Error("Could not record activity.");
+    });
+  }, [signedInUserId]);
   const [organizations, setOrganizations] = useState<AccountOrganization[]>(
     initialOrganizations ?? [],
   );
