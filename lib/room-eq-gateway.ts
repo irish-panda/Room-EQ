@@ -37,6 +37,7 @@ export async function roomEqGateway<T>(input: {
     },
     body: JSON.stringify(input),
     cache: "no-store",
+    signal: AbortSignal.timeout(20_000),
   });
 
   const body = (await response.json().catch(() => null)) as
