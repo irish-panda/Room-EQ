@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AudioInputSession } from "../lib/audio-input";
-import { calculateConfidence } from "../lib/confidence";
+import { calculateConfidence, measurementQualityWarnings } from "../lib/confidence";
 import {
   buildNonEqRecommendations,
   generateRecommendations,
@@ -442,11 +442,6 @@ function AnalysisWorkflow({
         consistencyRmse,
         successfulMeasurements: runResponses.length,
       });
-      if (consistencyRmse > 4.5) {
-        confidence.reasons.push(
-          "The repeated sweeps were substantially inconsistent; repeat the test before acting on EQ.",
-        );
-      }
       const bands = aggregateFrequencyBands(response, targetCurve);
       const issues = detectResponseIssues(bands);
       const recommendations = generateRecommendations(
@@ -454,6 +449,7 @@ function AnalysisWorkflow({
         microphoneType,
         confidence.level,
         settings,
+        { clipping, consistencyRmse },
       );
       const now = new Date().toISOString();
       const measurement: Measurement = {
@@ -1026,7 +1022,8 @@ function ResultsScreen({
   const cuts = measurement.recommendations.filter(
     (item) => item.action === "cut",
   ).length;
-  const inconsistent = measurement.consistencyRmse > 4.5;
+  const qualityWarnings = measurementQualityWarnings(measurement);
+  const needsRetest = qualityWarnings.length > 0;
 
   return (
     <div className="results-stack" data-testid="results-screen">
@@ -1043,15 +1040,15 @@ function ResultsScreen({
         <div>
           <span className="eyebrow">{room.name}</span>
           <h2>
-            {inconsistent
-              ? "The repeats need another pass."
+            {needsRetest
+              ? "Repeat the measurement before applying EQ."
               : cuts
                 ? `${cuts} broad ${cuts === 1 ? "region" : "regions"} worth reviewing.`
                 : "No strong cut recommendation was found."}
           </h2>
           <p>
-            {inconsistent
-              ? "The two readings changed enough that EQ advice should wait. Quiet the room, keep the microphone fixed and repeat."
+            {needsRetest
+              ? qualityWarnings.join(" ")
               : `The result favours broad, conservative changes against the ${TARGET_LABELS[
                   measurement.settings.targetCurve
                 ].toLowerCase()} target.`}
@@ -1195,7 +1192,9 @@ function ResultsScreen({
             </div>
           ) : (
             <p className="panel-empty">
-              No correction passed the current confidence and safety rules.
+              {needsRetest
+                ? "Numerical EQ advice is withheld until a repeat measurement passes the quality checks."
+                : "No correction passed the current confidence and safety rules."}
             </p>
           )}
         </section>
