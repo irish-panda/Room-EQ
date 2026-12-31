@@ -1,7 +1,24 @@
 import type {
   ConfidenceInputs,
   ConfidenceResult,
+  Measurement,
 } from "./types.ts";
+
+export const MAX_REPEAT_RMSE_DB = 4.5;
+const MAX_FAILED_CONFIDENCE_SCORE = 42;
+
+export type MeasurementQuality = Pick<ConfidenceInputs, "clipping" | "consistencyRmse">;
+
+export const measurementQualityWarnings = (quality: MeasurementQuality): string[] => {
+  const warnings: string[] = [];
+  if (!Number.isFinite(quality.consistencyRmse) || quality.consistencyRmse > MAX_REPEAT_RMSE_DB) {
+    warnings.push("The repeated sweeps were substantially inconsistent; quiet the room, keep the microphone fixed and repeat before acting on EQ.");
+  }
+  if (quality.clipping) {
+    warnings.push("Input clipping was detected; reduce the test level or microphone gain and repeat before acting on EQ.");
+  }
+  return warnings;
+};
 
 export const calculateConfidence = (
   inputs: ConfidenceInputs,
@@ -53,7 +70,7 @@ export const calculateConfidence = (
   if (inputs.consistencyRmse <= 2) {
     score += 15;
     reasons.push("Repeated measurements were closely matched.");
-  } else if (inputs.consistencyRmse <= 4.5) {
+  } else if (inputs.consistencyRmse <= MAX_REPEAT_RMSE_DB) {
     score += 8;
     reasons.push("Repeated measurements had moderate variation.");
   } else {
@@ -64,7 +81,9 @@ export const calculateConfidence = (
   else if (inputs.successfulMeasurements >= 2) score += 10;
   else reasons.push("Only one successful measurement was available.");
 
-  score = Math.min(100, Math.max(0, score));
+  const warnings = measurementQualityWarnings(inputs);
+  reasons.push(...warnings);
+  score = Math.min(warnings.length ? MAX_FAILED_CONFIDENCE_SCORE : 100, Math.max(0, score));
   let level: ConfidenceResult["level"] =
     score >= 72 ? "High" : score >= 43 ? "Moderate" : "Low";
   if (inputs.microphoneType === "built-in" && level === "High") {
@@ -74,4 +93,22 @@ export const calculateConfidence = (
     );
   }
   return { score, level, reasons };
+};
+
+// Older saved measurements can predate the hard quality gate. Preserve the
+// recorded response and room-first guidance, but do not display stale EQ advice.
+export const normaliseMeasurementQuality = (measurement: Measurement): Measurement => {
+  const warnings = measurementQualityWarnings(measurement);
+  if (!warnings.length) return measurement;
+  return {
+    ...measurement,
+    confidence: "Low",
+    confidenceScore: Math.min(measurement.confidenceScore, MAX_FAILED_CONFIDENCE_SCORE),
+    confidenceReasons: [...new Set([...measurement.confidenceReasons, ...warnings])],
+    recommendations: [],
+    nonEqRecommendations: measurement.nonEqRecommendations.map((item) => ({
+      ...item,
+      confidence: "Low",
+    })),
+  };
 };

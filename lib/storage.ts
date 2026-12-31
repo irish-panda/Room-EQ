@@ -1,3 +1,4 @@
+import { normaliseMeasurementQuality } from "./confidence.ts";
 import {
   DEFAULT_SETTINGS,
   type AppSettings,
@@ -9,7 +10,12 @@ const DATABASE_VERSION = 1;
 const ROOMS_STORE = "rooms";
 const SETTINGS_STORE = "settings";
 
-export const serialiseRoom = (room: RoomProfile): string => JSON.stringify(room);
+const normaliseRoomQuality = (room: RoomProfile): RoomProfile => ({
+  ...room,
+  measurements: room.measurements.map(normaliseMeasurementQuality),
+});
+
+export const serialiseRoom = (room: RoomProfile): string => JSON.stringify(normaliseRoomQuality(room));
 
 export const deserialiseRoom = (value: string): RoomProfile => {
   const parsed = JSON.parse(value) as RoomProfile;
@@ -21,7 +27,7 @@ export const deserialiseRoom = (value: string): RoomProfile => {
   ) {
     throw new Error("Saved room data is invalid.");
   }
-  return parsed;
+  return normaliseRoomQuality(parsed);
 };
 
 const openDatabase = (): Promise<IDBDatabase> =>
@@ -65,16 +71,19 @@ const runRequest = async <T>(
   });
 };
 
-export const getRooms = (): Promise<RoomProfile[]> =>
-  runRequest<RoomProfile[]>(ROOMS_STORE, "readonly", (store) => store.getAll());
+export const getRooms = async (): Promise<RoomProfile[]> =>
+  (await runRequest<RoomProfile[]>(ROOMS_STORE, "readonly", (store) => store.getAll()))
+    .map(normaliseRoomQuality);
 
-export const getRoom = (id: string): Promise<RoomProfile | undefined> =>
-  runRequest<RoomProfile | undefined>(ROOMS_STORE, "readonly", (store) =>
+export const getRoom = async (id: string): Promise<RoomProfile | undefined> => {
+  const room = await runRequest<RoomProfile | undefined>(ROOMS_STORE, "readonly", (store) =>
     store.get(id),
   );
+  return room && normaliseRoomQuality(room);
+};
 
 export const saveRoom = (room: RoomProfile): Promise<IDBValidKey> =>
-  runRequest<IDBValidKey>(ROOMS_STORE, "readwrite", (store) => store.put(room));
+  runRequest<IDBValidKey>(ROOMS_STORE, "readwrite", (store) => store.put(normaliseRoomQuality(room)));
 
 export const deleteRoom = (id: string): Promise<undefined> =>
   runRequest<undefined>(ROOMS_STORE, "readwrite", (store) => store.delete(id));

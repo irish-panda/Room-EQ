@@ -1,3 +1,4 @@
+import { measurementQualityWarnings, type MeasurementQuality } from "./confidence.ts";
 import type {
   AppSettings,
   ConfidenceLevel,
@@ -30,7 +31,9 @@ export const generateRecommendations = (
     AppSettings,
     "maxBoostDb" | "maxCutDb" | "maxCorrections"
   >,
+  quality: MeasurementQuality,
 ): Recommendation[] => {
+  if (measurementQualityWarnings(quality).length) return [];
   const candidates: Recommendation[] = [];
   const preciseEnough =
     microphoneType === "calibrated" &&
